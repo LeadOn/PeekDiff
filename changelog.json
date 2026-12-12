@@ -1,1 +1,14 @@
-[]
+[
+  {
+    "version": "1.1.0",
+    "date": "2026-12-12T21:25:38.688Z",
+    "title": null,
+    "entries": [
+      {
+        "kind": "feature",
+        "scope": "site",
+        "text": "À chaque nouvelle version de PeekDiff, une fenêtre **Quoi de neuf** vous montre ce qui a changé. Vous retrouvez tout l'historique sur la page **Nouveautés**, en bas de chaque page."
+      }
+    ]
+  }
+]
