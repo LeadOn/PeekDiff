@@ -13,6 +13,15 @@
       <div class="mx-auto flex max-w-[1280px] flex-wrap items-center gap-y-1 px-4 py-2 font-mono text-[11px] uppercase tracking-[0.06em] md:px-6">
         <span class="mr-3 bg-brand-red-fill px-2 py-0.5 font-bold text-white">PeekDiff</span>
         <span class="status-cell">v{{ config.public.appVersion }}</span>
+        <!-- The badge depends on this browser's storage: resolved after mount, the page may come from a shared cache. -->
+        <NuxtLink to="/changelog" class="status-cell inline-flex items-center gap-2 transition-colors hover:text-on-night">
+          [ Nouveautés ]
+          <ClientOnly>
+            <span v-if="hasUnseen" class="bg-brand-red-fill px-1.5 font-bold text-white">
+              Nouveau<span class="sr-only"> : la version {{ config.public.appVersion }} n'a pas encore été vue</span>
+            </span>
+          </ClientOnly>
+        </NuxtLink>
         <a :href="config.public.jungleDiffUrl" class="status-cell transition-colors hover:text-on-night">
           [ JungleDiff ↗ ]
         </a>
@@ -28,6 +37,7 @@
 
     <AppBottomBar />
     <ValPlayerPalette />
+    <ChangelogDialog />
   </div>
 </template>
 
@@ -35,9 +45,12 @@
 import AppHeader from '~/components/ui/AppHeader.vue'
 import AppBottomBar from '~/components/ui/AppBottomBar.vue'
 import ValPlayerPalette from '~/components/val/ValPlayerPalette.vue'
+import ChangelogDialog from '~/components/changelog/ChangelogDialog.vue'
+import { useChangelog } from '~/composables/useChangelog'
 import { useRuntimeConfig } from '#app'
 
 const config = useRuntimeConfig()
+const { hasUnseen } = useChangelog()
 </script>
 
 <style scoped>

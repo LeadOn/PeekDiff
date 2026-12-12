@@ -51,6 +51,8 @@ export default defineNuxtConfig({
     '/': { swr: 60 },
     // The records are the same for every visitor too; each filter combination is its own cache entry.
     '/stats': { swr: 60 },
+    // The changelog is bundled: it only changes with a deploy, which empties the cache anyway.
+    '/changelog': { swr: 3600 },
     // Profiles are rendered on every visit: their filters live in the query string, and a sync must
     // show at once. Settings are personal and must never be cached.
     '/settings': { swr: false, headers: { 'cache-control': 'no-store' } },

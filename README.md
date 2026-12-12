@@ -21,9 +21,10 @@ API and renders game art from media.valorant-api.com.
 
 - `app/pages/` — page components and data orchestration via `useAsyncData`: `index.vue` (the crew
   dashboard), `stats.vue` (the crew records), `player/[id].vue` (a player's profile), `match/[id].vue` (one game),
-  `settings.vue` and `admin.vue` (the admin space).
+  `settings.vue`, `admin.vue` (the admin space) and `changelog.vue` (the players' changelog).
 - `app/components/` — split into `ui/` (generic: `AppHeader`, `AppBottomBar`, `SectionIndex`,
-  `SectionTitle`, `FrameHead`, `SegmentSwitch`, `TabBar`, `InfoTip`, `MockBadge`), `home/` (the dashboard), `profile/` (the profile),
+  `SectionTitle`, `FrameHead`, `SegmentSwitch`, `TabBar`, `InfoTip`, `MarkdownText`, `MockBadge`), `changelog/`
+  ("Quoi de neuf" and the release cards), `home/` (the dashboard), `profile/` (the profile),
   `match/` (the match page), `admin/` (the admin space) and `val/` (Valorant entities: `ValRankEmblem`, `ValPlayerCard`,
   `ValAgentIcon`, `ValRoleChip`, `ValMatchRow`, `ValMapList`, `ValPlayerPalette`).
 - `app/composables/` — reusable logic, including API client injection (`useGameOnVal`).
@@ -39,7 +40,8 @@ API and renders game art from media.valorant-api.com.
   builds the match page (sides, scoreboard, round frieze, kill feed); `val-period.ts`
   maps the profile's period switch onto the API's period and rank buckets; `val-glossary.ts` defines
   every figure the app prints (what it means, how the API computes it); `ascii.ts` draws glyph
-  bars; `theme.ts` is the single entry point for the theme.
+  bars; `theme.ts` is the single entry point for the theme; `changelog.ts` picks the releases "Quoi de
+  neuf" shows (semantic-version order) and `markdown.ts` reads their texts.
 
 ### Server (`server/`)
 
@@ -272,6 +274,12 @@ too, on purpose. "Données Valorant" queues a backfill, a reimport, the accolade
 refresh (for everyone or one account) and recomputes the stats, and follows the API's background
 queue every 5 s while it has work.
 
+**Done — the players' changelog:** each pull request a player would notice adds a French fragment
+to `.changes/`; a release folds them into `changelog.json` and `CHANGELOG.md`. The app bundles
+`changelog.json`, opens "Quoi de neuf" once per new version (the latest release on a first visit,
+else up to five since the last one seen, `localStorage['peekdiff.changelog.lastSeenVersion']`) and
+lists every release on `/changelog` ("Nouveautés", footer and palette). No back end involved.
+
 **Done — crew records:** "Roi du clutch" and "Plus long kill" join the awards when the API sends them.
 
 ## 🧩 Backend Gaps
@@ -317,12 +325,42 @@ There is no CI pipeline; run all of it.
 npm run lint
 npx vue-tsc --noEmit
 npm run sync:rules:check
+npm run changelog:check
 npm audit --omit=dev --audit-level=high
 npm run build
 npm run test:e2e
 ```
 
 The e2e suite targets the production build and needs no upstream and no secrets.
+
+## 🏷️ Releasing
+
+The version lives in `package.json` (read into `runtimeConfig.public.appVersion`); a release is a
+"Version X.Y.Z" commit, without a tag or a deploy pipeline.
+
+```bash
+npm version minor --no-git-tag-version   # or patch / major
+git commit -am "Version 1.4.0"
+```
+
+`npm version` bumps the version, then its `version` hook runs `npm run changelog:release`: the
+fragments of `.changes/` become a release on top of `changelog.json` and `CHANGELOG.md`, are
+deleted, and the three are staged. It refuses a version already released, an invalid fragment and a
+release without fragments; `CHANGELOG_ALLOW_EMPTY=1 npm version patch --no-git-tag-version` makes a
+release players will not notice. `npm run changelog:release -- --title "Saison 2"` adds a title
+(run it by hand when the version was edited by hand). For a GitHub release:
+
+```bash
+npm run -s changelog:notes -- 1.4.0 | gh release create v1.4.0 --notes-file -
+```
+
+Every pull request a player would notice adds a fragment — format and examples in
+`.changes/README.md`; a change made in the GameOn API that players notice here is written here too.
+Fragments are written for a crew member who knows nothing about code: what they can now see or do,
+in everyday French, without technical detail. `changelog:check` refuses common developer words,
+code-like names, file paths and PR numbers.
+`npm run changelog:check -- --base main` checks that a branch adds one (`--allow-empty` when it
+changes nothing for players).
 
 ## 🐳 Container
 

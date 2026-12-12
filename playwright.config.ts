@@ -34,6 +34,13 @@ export default defineConfig({
     baseURL,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
+    // Once `changelog.json` holds a release, "Quoi de neuf" opens on every fresh browser and would
+    // cover the page under test: every context starts with it already seen. `changelog.spec.ts`
+    // clears this to test the dialog itself.
+    storageState: {
+      cookies: [],
+      origins: [{ origin: baseURL, localStorage: [{ name: 'peekdiff.changelog.lastSeenVersion', value: '999999.0.0' }] }],
+    },
   },
 
   projects: [

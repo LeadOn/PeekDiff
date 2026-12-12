@@ -23,6 +23,11 @@ export const useAuthStore = defineStore('auth', () => {
   const isInitialized = ref(false)
   const user = ref<SessionUser | null>(null)
   const ssoProbed = ref(false)
+  /**
+   * A top-level navigation to the sign-in flow is under way: the page is about to unload, so it
+   * should not open anything new (the "Quoi de neuf" dialog would flash, then show again on return).
+   */
+  const isRedirecting = ref(false)
 
   const isAdmin = computed(() => user.value?.roles.includes(ADMIN_ROLE) ?? false)
 
@@ -103,6 +108,7 @@ export const useAuthStore = defineStore('auth', () => {
     }
 
     ssoProbed.value = true
+    isRedirecting.value = true
     const target = `${url.pathname}${url.search}`
     window.location.assign(`/api/auth/login?silent=1&redirect=${encodeURIComponent(target)}`)
     return true
@@ -130,6 +136,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     isAdmin,
     ssoProbed,
+    isRedirecting,
     displayName,
     initAuth,
     fetchSession,

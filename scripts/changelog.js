@@ -1,0 +1,379 @@
+/**
+ * The players' changelog, built from fragments.
+ *
+ * Every pull request that changes something a player can notice adds a Markdown file to `.changes/`
+ * (format in `.changes/README.md`). A release folds those fragments into `changelog.json` — imported
+ * by the app, which shows it in the "Quoi de neuf" dialog and on `/changelog` — and into
+ * `CHANGELOG.md`, then deletes them. Fragments instead of a shared file: no merge conflicts, and the
+ * text is written by whoever knows what ships.
+ *
+ * Usage:
+ *   node scripts/changelog.js check [--base <ref>] [--allow-empty]
+ *   node scripts/changelog.js release [<version>] [--title "…"] [--allow-empty]
+ *   node scripts/changelog.js notes [<version>]
+ *
+ * `release` runs by itself from `npm version` (the `version` hook in package.json), after the bump
+ * and before npm's commit. A release without fragments needs `--allow-empty`, or
+ * `CHANGELOG_ALLOW_EMPTY=1` when it comes through `npm version`. No dependency: Node and git only.
+ * Every path is relative to the working directory, so the script can be tried on a copy.
+ */
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import path from 'node:path'
+
+const CHANGES_DIR = '.changes'
+const JSON_FILE = 'changelog.json'
+const MARKDOWN_FILE = 'CHANGELOG.md'
+const PACKAGE_FILE = 'package.json'
+
+/** In display order. The labels are the app's (`CHANGELOG_SECTIONS` in `app/utils/changelog.ts`). */
+const KINDS = ['feature', 'improvement', 'fix']
+const SECTION_TITLES = { feature: 'Nouveautés', improvement: 'Améliorations', fix: 'Corrections' }
+
+/**
+ * Fragments are read by players who know nothing of the code: words that only make sense to a
+ * developer are refused. Blunt on purpose: when one trips, say what changes for the player ("la page
+ * s'affiche plus vite", "le serveur") rather than add an exception. Matched as whole words, any case;
+ * a word ending in `*` matches every word it starts.
+ */
+const DEV_WORDS = [
+  'refact*', 'composant', 'composants', 'component*', 'composable*', 'endpoint*', 'api', 'apis',
+  'back-end', 'backend', 'front-end', 'frontend', 'pinia', 'nuxt', 'vue.js', 'typescript', 'javascript',
+  'css', 'html', 'ssr', 'hydratation', 'hydration', 'cache', 'lint', 'eslint', 'commit*', 'merge*',
+  'pull request', 'pr', 'dépendance', 'dépendances', 'dependenc*', 'npm', 'json', 'payload', 'dto',
+  'proxy', 'csp', 'keycloak', 'oidc', 'token*', 'regex', 'null', 'undefined', 'swr', 'hook*',
+  'prop', 'props', 'query string', 'refetch', 'debug*', 'logs', 'backfill', 'typage', 'webhook*',
+]
+/** Product and brand names written in CamelCase, which the identifier check would otherwise refuse. */
+const ALLOWED_CAMEL_CASE = new Set(['PeekDiff', 'JungleDiff', 'GameOn', 'YouTube', 'PayPal', 'LeadOn', 'iPhone', 'iPad'])
+const DEV_WORD_PATTERNS = DEV_WORDS.map((word) => {
+  const prefix = word.endsWith('*')
+  const body = (prefix ? word.slice(0, -1) : word).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(?<![\\p{L}\\p{N}_-])${body}${prefix ? '[\\p{L}-]*' : ''}(?![\\p{L}\\p{N}_-])`, 'iu')
+})
+
+/** Developer language in a player-facing text, each problem worded for the fragment's author. */
+function developerLanguage(text) {
+  // Link targets are URLs or site paths, not prose.
+  const prose = text.replace(/\]\([^)]*\)/g, ']')
+  const problems = []
+  if (prose.includes('`')) problems.push('code formatting (`…`)')
+  for (const pattern of DEV_WORD_PATTERNS) {
+    const hit = pattern.exec(prose)
+    if (hit) problems.push(`"${hit[0]}"`)
+  }
+  const identifiers = prose.match(/(?<![\p{L}\p{N}])(?:[a-z]+[A-Z]|[A-Z][a-z]+[A-Z])[\p{L}\p{N}]*/gu) ?? []
+  for (const identifier of new Set(identifiers)) {
+    if (!ALLOWED_CAMEL_CASE.has(identifier)) problems.push(`"${identifier}" (a technical name)`)
+  }
+  const snakeCase = prose.match(/(?<![\p{L}\p{N}])[\p{L}\p{N}]+_[\p{L}\p{N}_]+/gu) ?? []
+  for (const identifier of new Set(snakeCase)) problems.push(`"${identifier}" (a technical name)`)
+  const filePath = /(?<![\p{L}\p{N}])[\w-]+\.(?:vue|ts|js|mjs|json|md|css|cs)(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])(?:app|server|shared|scripts|tests|src)\/[\w./-]*/u.exec(prose)
+  if (filePath) problems.push(`"${filePath[0]}" (a file path)`)
+  const reference = /(?<![\p{L}\p{N}&])#\d+\b/u.exec(prose)
+  if (reference) problems.push(`"${reference[0]}" (a pull request or issue number)`)
+  return problems
+}
+
+const SCOPE_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+const SCOPE_MAX_LENGTH = 40
+const TEXT_MAX_LENGTH = 1000
+/** Semantic Versioning 2.0.0, without a leading "v". */
+const SEMVER_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/
+
+/** `CHANGELOG.md` gets each new release right under this line. */
+const MARKDOWN_MARKER = '<!-- releases -->'
+const MARKDOWN_HEADER = `# Changelog
+
+What changed for PeekDiff's players, release by release. Generated by \`npm run changelog:release\`
+from the fragments in \`.changes/\`: do not edit by hand.
+
+${MARKDOWN_MARKER}
+`
+
+class ChangelogError extends Error {}
+
+// --- Fragments -----------------------------------------------------------------------------------
+
+/** The fragment files, in name order (the order of entries of the same kind in a release). */
+function fragmentFiles() {
+  if (!fs.existsSync(CHANGES_DIR)) return []
+  return fs.readdirSync(CHANGES_DIR, { withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.md') && entry.name.toLowerCase() !== 'readme.md')
+    .map(entry => path.posix.join(CHANGES_DIR, entry.name))
+    .sort((a, b) => a.localeCompare(b, 'en'))
+}
+
+/** Strips matching quotes from a header value (`scope: "stats"`). */
+function unquote(value) {
+  const match = /^(["'])(.*)\1$/.exec(value)
+  return match ? match[2] : value
+}
+
+/**
+ * Reads one fragment: a `---` header holding `kind` and, optionally, `scope`, then the text. Returns
+ * `{ entry }` or `{ errors }`, every problem of the file at once.
+ */
+function parseFragment(file, content) {
+  const errors = []
+  const source = content.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
+  const match = /^---\n([\s\S]*?)\n---(?:\n|$)([\s\S]*)$/.exec(source)
+  if (!match) {
+    return { errors: [`${file}: missing header. Start the file with "---", then "kind: feature", then "---".`] }
+  }
+
+  const fields = {}
+  for (const [index, rawLine] of match[1].split('\n').entries()) {
+    const line = rawLine.trim()
+    if (!line || line.startsWith('#')) continue
+    const field = /^([A-Za-z]+)\s*:\s*(.*)$/.exec(line)
+    if (!field) {
+      errors.push(`${file}: header line ${index + 2} is not "key: value" ("${line}").`)
+      continue
+    }
+    const key = field[1]
+    if (key !== 'kind' && key !== 'scope') {
+      errors.push(`${file}: unknown header key "${key}" (allowed: kind, scope).`)
+      continue
+    }
+    if (key in fields) errors.push(`${file}: "${key}" is given twice.`)
+    fields[key] = unquote(field[2].trim())
+  }
+
+  const kind = fields.kind
+  if (kind === undefined || kind === '') {
+    errors.push(`${file}: "kind" is required (${KINDS.join(', ')}).`)
+  } else if (!KINDS.includes(kind)) {
+    errors.push(`${file}: unknown kind "${kind}" (expected ${KINDS.join(', ')}).`)
+  }
+
+  let scope = null
+  if (fields.scope !== undefined && fields.scope !== '') {
+    scope = fields.scope
+    if (scope.length > SCOPE_MAX_LENGTH) {
+      errors.push(`${file}: scope "${scope}" is longer than ${SCOPE_MAX_LENGTH} characters.`)
+    } else if (!SCOPE_PATTERN.test(scope)) {
+      errors.push(`${file}: scope "${scope}" must be a lowercase slug (a-z, 0-9, single hyphens).`)
+    }
+  }
+
+  const text = match[2].trim()
+  if (!text) {
+    errors.push(`${file}: the text is empty. Say in French, for a player, what changed.`)
+  } else if (text.length > TEXT_MAX_LENGTH) {
+    errors.push(`${file}: the text is ${text.length} characters long, ${TEXT_MAX_LENGTH} at most.`)
+  }
+
+  // The scope is shown to players too, as a pill.
+  const jargon = [...new Set([...developerLanguage(text), ...(scope ? developerLanguage(scope.replace(/-/g, ' ')) : [])])]
+  if (jargon.length) {
+    errors.push(
+      `${file}: developer language for a player-facing text: ${jargon.join(', ')}. `
+      + `Say what changes for a player, in everyday French (see ${CHANGES_DIR}/README.md).`
+    )
+  }
+
+  return errors.length ? { errors } : { entry: { kind, scope, text } }
+}
+
+/** Reads and validates every fragment. Throws with the full list of problems. */
+function readFragments() {
+  const files = fragmentFiles()
+  const errors = []
+  const fragments = []
+  for (const file of files) {
+    const result = parseFragment(file, fs.readFileSync(file, 'utf8'))
+    if (result.errors) errors.push(...result.errors)
+    else fragments.push({ file, entry: result.entry })
+  }
+  if (errors.length) {
+    throw new ChangelogError(`${errors.length} problem${errors.length > 1 ? 's' : ''} in ${CHANGES_DIR}/:\n  - ${errors.join('\n  - ')}`)
+  }
+  return fragments
+}
+
+// --- Git -----------------------------------------------------------------------------------------
+
+function git(args) {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  } catch (error) {
+    const detail = error.stderr?.toString().trim() || error.message
+    throw new ChangelogError(`git ${args.join(' ')} failed: ${detail}`)
+  }
+}
+
+/**
+ * The fragments this branch adds compared with `<base>`: committed since the merge base, staged,
+ * modified or still untracked — so the check gives the same answer before and after the commit.
+ */
+function fragmentsAddedSince(base) {
+  const mergeBase = git(['merge-base', base, 'HEAD'])
+  const added = git(['diff', '--name-only', '--diff-filter=A', mergeBase, '--', CHANGES_DIR])
+  const untracked = git(['ls-files', '--others', '--exclude-standard', '--', CHANGES_DIR])
+  const existing = new Set(fragmentFiles())
+  return [...new Set(`${added}\n${untracked}`.split('\n').map(line => line.trim()).filter(Boolean))]
+    .filter(file => existing.has(file))
+}
+
+// --- Releases ------------------------------------------------------------------------------------
+
+function readPackageVersion() {
+  if (!fs.existsSync(PACKAGE_FILE)) throw new ChangelogError(`${PACKAGE_FILE} not found: run from the project root.`)
+  const version = JSON.parse(fs.readFileSync(PACKAGE_FILE, 'utf8')).version
+  if (typeof version !== 'string') throw new ChangelogError(`${PACKAGE_FILE} has no "version".`)
+  return version
+}
+
+function readReleases() {
+  if (!fs.existsSync(JSON_FILE)) return []
+  let releases
+  try {
+    releases = JSON.parse(fs.readFileSync(JSON_FILE, 'utf8'))
+  } catch (error) {
+    throw new ChangelogError(`${JSON_FILE} is not valid JSON: ${error.message}`)
+  }
+  if (!Array.isArray(releases)) throw new ChangelogError(`${JSON_FILE} must hold an array of releases.`)
+  return releases
+}
+
+/** Entries of a release: features, then improvements, then fixes; name order within a kind. */
+function sortEntries(entries) {
+  return KINDS.flatMap(kind => entries.filter(entry => entry.kind === kind))
+}
+
+/** One entry as a Markdown list item; a multi-line text stays inside the item. */
+function markdownItem(entry) {
+  const [first, ...rest] = entry.text.split('\n')
+  const scope = entry.scope ? `\`${entry.scope}\` ` : ''
+  return [`- ${scope}${first}`, ...rest.map(line => (line ? `  ${line}` : ''))].join('\n')
+}
+
+/** The Markdown section of one release, shared by `CHANGELOG.md` and `notes`. */
+function releaseMarkdown(release) {
+  const lines = [`## ${release.version} — ${String(release.date).slice(0, 10)}`, '']
+  if (release.title) lines.push(`**${release.title}**`, '')
+  if (!release.entries?.length) lines.push('Aucun changement visible pour les joueurs.', '')
+  for (const kind of KINDS) {
+    const entries = (release.entries ?? []).filter(entry => entry.kind === kind)
+    if (!entries.length) continue
+    lines.push(`### ${SECTION_TITLES[kind]}`, '', ...entries.map(markdownItem), '')
+  }
+  return `${lines.join('\n').trimEnd()}\n`
+}
+
+function prependToMarkdown(section) {
+  const current = fs.existsSync(MARKDOWN_FILE) ? fs.readFileSync(MARKDOWN_FILE, 'utf8').replace(/\r\n?/g, '\n') : MARKDOWN_HEADER
+  const markerIndex = current.indexOf(MARKDOWN_MARKER)
+  if (markerIndex !== -1) {
+    const head = current.slice(0, markerIndex + MARKDOWN_MARKER.length)
+    const tail = current.slice(markerIndex + MARKDOWN_MARKER.length).replace(/^\n+/, '')
+    return `${head}\n\n${section}${tail ? `\n${tail}` : ''}`
+  }
+  // A hand-made file without the marker: before its first release, or at the end.
+  const firstRelease = current.search(/^## /m)
+  if (firstRelease === -1) return `${current.trimEnd()}\n\n${section}`
+  return `${current.slice(0, firstRelease)}${section}\n${current.slice(firstRelease)}`
+}
+
+// --- Commands ------------------------------------------------------------------------------------
+
+function parseArgs(argv) {
+  const options = { positional: [], allowEmpty: false, base: null, title: null }
+  for (let index = 0; index < argv.length; index++) {
+    const arg = argv[index]
+    const valueOf = (name) => {
+      const value = argv[++index]
+      if (value === undefined || value.startsWith('--')) throw new ChangelogError(`${name} needs a value.`)
+      return value
+    }
+    if (arg === '--allow-empty') options.allowEmpty = true
+    else if (arg === '--base') options.base = valueOf('--base')
+    else if (arg.startsWith('--base=')) options.base = arg.slice('--base='.length)
+    else if (arg === '--title') options.title = valueOf('--title')
+    else if (arg.startsWith('--title=')) options.title = arg.slice('--title='.length)
+    else if (arg.startsWith('--')) throw new ChangelogError(`Unknown option ${arg}.`)
+    else options.positional.push(arg)
+  }
+  return options
+}
+
+function check(options) {
+  const fragments = readFragments()
+  console.log(`✔ ${fragments.length} fragment${fragments.length === 1 ? '' : 's'} valid in ${CHANGES_DIR}/.`)
+
+  if (options.base) {
+    const added = fragmentsAddedSince(options.base)
+    if (added.length) {
+      console.log(`✔ This branch adds ${added.join(', ')}.`)
+    } else if (options.allowEmpty) {
+      console.log(`✔ No fragment added since ${options.base} (--allow-empty: nothing changes for players).`)
+    } else {
+      throw new ChangelogError(
+        `No fragment added since ${options.base}. Add one to ${CHANGES_DIR}/ (see ${CHANGES_DIR}/README.md), `
+        + 'or pass --allow-empty if players will not notice this change.'
+      )
+    }
+  }
+}
+
+function release(options) {
+  const version = options.positional[0] ?? readPackageVersion()
+  if (!SEMVER_PATTERN.test(version)) {
+    throw new ChangelogError(`"${version}" is not a semantic version (1.4.0, 2.0.0-beta.1), without a leading "v".`)
+  }
+  const releases = readReleases()
+  if (releases.some(existing => existing?.version === version)) {
+    throw new ChangelogError(`${version} is already in ${JSON_FILE}.`)
+  }
+
+  const allowEmpty = options.allowEmpty || process.env.CHANGELOG_ALLOW_EMPTY === '1'
+  if (!fragmentFiles().length && !allowEmpty) {
+    throw new ChangelogError(
+      `No fragment in ${CHANGES_DIR}/ for ${version}. Add one per player-visible change, or pass --allow-empty `
+      + '(CHANGELOG_ALLOW_EMPTY=1 through npm version) for a release players will not notice.'
+    )
+  }
+  const fragments = readFragments()
+
+  const entry = {
+    version,
+    date: new Date().toISOString(),
+    title: options.title?.trim() || null,
+    entries: sortEntries(fragments.map(fragment => fragment.entry)),
+  }
+  // Everything is computed before the first write, so a failure leaves the files untouched.
+  const markdown = prependToMarkdown(releaseMarkdown(entry))
+  fs.writeFileSync(JSON_FILE, `${JSON.stringify([entry, ...releases], null, 2)}\n`)
+  fs.writeFileSync(MARKDOWN_FILE, markdown)
+  for (const fragment of fragments) fs.rmSync(fragment.file)
+
+  console.log(`✔ ${version}: ${entry.entries.length} entr${entry.entries.length === 1 ? 'y' : 'ies'} added to ${JSON_FILE} and ${MARKDOWN_FILE}, fragments removed.`)
+}
+
+function notes(options) {
+  const version = (options.positional[0] ?? readPackageVersion()).replace(/^v/, '')
+  const found = readReleases().find(existing => existing?.version === version)
+  if (!found) throw new ChangelogError(`${version} is not in ${JSON_FILE}.`)
+  process.stdout.write(releaseMarkdown(found))
+}
+
+const COMMANDS = { check, release, notes }
+
+function main() {
+  const [command, ...rest] = process.argv.slice(2)
+  const run = COMMANDS[command]
+  if (!run) {
+    console.error('Usage: node scripts/changelog.js <check|release|notes> [options]')
+    process.exit(2)
+  }
+  try {
+    run(parseArgs(rest))
+  } catch (error) {
+    if (!(error instanceof ChangelogError)) throw error
+    console.error(`✖ ${error.message}`)
+    process.exit(1)
+  }
+}
+
+main()

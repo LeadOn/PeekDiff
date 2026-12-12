@@ -37,8 +37,8 @@ exists so a crew member is recognised ("Vous") and can edit their own profile.
 
 ## Features
 
-Six pages so far: the crew dashboard, the crew records, player profiles, match pages, settings and the
-admin space.
+Seven pages so far: the crew dashboard, the crew records, player profiles, match pages, settings, the
+admin space and the players' changelog.
 
 - `/` — crew dashboard, built from the "Protocol" design system. Top to bottom: status chips (the
   sync chip with "Synchro il y a X min", open to every visitor, "7 derniers jours", the current act), the week
@@ -181,7 +181,7 @@ admin space.
   `>_ chercher un joueur ⌘K` button (from `md:`), the mobile bar, ⌘K / Ctrl K or "/". It matches
   Riot ID, nickname and full name locally (`filterPlayersByName` in `app/utils/val-search.ts`: the API
   has no search by name) against the crew list, smurfs included, in ladder order, then offers "Classement
-  du crew", "Records du crew", "Mon profil" (only with a Riot ID) and "Paramètres". A combobox: arrows move, Enter opens, Escape and any
+  du crew", "Records du crew", "Mon profil" (only with a Riot ID), "Paramètres" and "Nouveautés". A combobox: arrows move, Enter opens, Escape and any
   navigation close it, Tab stays in the input, focus returns to the opener. Its open state is
   `useSearchPalette` (`useState`), shared by the three openers.
 - **Mobile bar** — `AppBottomBar`, below `md` only: Crew (`/`), Parties (`/#parties`, the home page's
@@ -212,12 +212,30 @@ admin space.
   the profile mark the viewer "Vous".
 - **Silent single sign-on** — a visitor already signed in to JungleDiff (same realm, same client) is
   signed in here without a click, through one `prompt=none` round trip to Keycloak after mount.
+- **Players' changelog** — written for players, in French, with no back end. Each pull request a
+  player would notice adds a fragment to `.changes/` (format in `.changes/README.md`); a release folds
+  them into `changelog.json` and `CHANGELOG.md` (`scripts/changelog.js`, see Releasing). The app
+  **imports** `changelog.json` (`useChangelog`), never fetches it: it ships with the code it
+  describes and cannot announce an undeployed version. `ChangelogDialog` ("Quoi de neuf", mounted by
+  the layout) opens after mount when `releasesToShow` (`app/utils/changelog.ts`, tested in
+  `tests/changelog.spec.ts`) finds news: the latest release on a first visit (no
+  `localStorage['peekdiff.changelog.lastSeenVersion']`), else the releases after the last seen
+  version up to the running one (`runtimeConfig.public.appVersion`, from `package.json`), five at
+  most, newest first; releases without entries are skipped. Closing it (button, Escape, a click
+  outside, its link, any navigation) records the running version. Not opened on `/changelog`, nor
+  while the silent sign-in is leaving the page (`authStore.isRedirecting`). `/changelog`
+  ("Nouveautés", SWR 1 h) lists every release (`ChangelogReleaseCard`: version, Paris date, title,
+  entries under Nouveautés / Améliorations / Corrections, scope as a pill), linked from the footer's
+  `[ Nouveautés ]` — with a "Nouveau" badge, after mount, while the running version is unseen — and
+  the palette. Entry texts are Markdown read by `app/utils/markdown.ts` and rendered by
+  `MarkdownText` with Vue elements, never `v-html`; links keep `http(s)` and site paths only.
 
 ## Directory Layout
 
 - `app/pages/` — orchestrate data loading with `useAsyncData` and own the page layout.
 - `app/components/ui/` — generic, domain-free UI (`AppHeader`, `AppBottomBar`, `SectionIndex`,
-  `SectionTitle`, `FrameHead`, `SegmentSwitch`, `TabBar`, `InfoTip`, `MockBadge`).
+  `SectionTitle`, `FrameHead`, `SegmentSwitch`, `TabBar`, `InfoTip`, `MarkdownText`, `MockBadge`).
+- `app/components/changelog/` — the players' changelog (`ChangelogDialog`, `ChangelogReleaseCard`).
 - `app/components/home/` — the home page's business components.
 - `app/components/profile/` — the profile page's business components (`Profile*`).
 - `app/components/match/` — the match page's business components (`Match*`).
@@ -240,6 +258,8 @@ admin space.
   helper, mirrored by `app/utils/val-assets.ts`) and `showcase.html` (a static page showing every
   pattern). Not shipped; read it before designing anything.
 - `tests/` — Playwright specs.
+- `.changes/` — the players' changelog fragments waiting for the next release; `changelog.json` and
+  `CHANGELOG.md` (root, committed) hold the released ones; `scripts/changelog.js` handles them.
 
 ## Naming Conventions
 
@@ -254,7 +274,7 @@ admin space.
   `val-ladder.ts`, `val-assets.ts`, `val-smurf.ts`, `val-match.ts`, `val-game.ts`, `val-period.ts`,
   `val-search.ts`, `val-agents.ts`, `val-profile.ts`, `val-admin.ts`, `val-labels.ts`, `val-minimap.ts`,
   `val-rr.ts`, `val-glossary.ts`).
-  Generic ones do not (`theme.ts`, `date.ts`, `ascii.ts`).
+  Generic ones do not (`theme.ts`, `date.ts`, `ascii.ts`, `changelog.ts`, `markdown.ts`).
   Despite `app/utils/` being auto-imported, the codebase **imports these explicitly** — match that.
 - **Types**: Valorant domain types are prefixed `Val` and API payload shapes end in `Dto`
   (`ValPlayerDto`, `ValRankHistoryDto`, `ValGameDto`); a payload that is not Valorant-specific drops
@@ -446,6 +466,7 @@ Treat the list below as the gate before any deploy, and run all of it — nothin
 npm run lint            # must be 0 errors and 0 warnings
 npx vue-tsc --noEmit    # must be clean
 npm run sync:rules:check  # generated instruction files still match their source
+npm run changelog:check   # every changelog fragment is valid
 npm audit --omit=dev --audit-level=high
 npm run build           # required before the e2e suite; it boots .output
 npm run test:e2e
@@ -458,11 +479,36 @@ npm run test:e2e
   `NUXT_PUBLIC_GAME_ON_API_URL` is set.
 - `reuseExistingServer` is on, so a server already listening on the port is reused — and with it a
   possibly stale `.output`. Rebuild before a run whose result has to be trusted.
+- Every test browser starts with the changelog seen (`storageState` in `playwright.config.ts`), so
+  "Quoi de neuf" never covers a page under test; `tests/changelog.spec.ts` clears it, and its dialog
+  test adapts to whatever `changelog.json` holds. `changelog.json` is bundled: rebuild after editing it.
 - The Dockerfile uses `npm ci`, Node 24 LTS, runs as `USER node`, and carries a HEALTHCHECK against
   `/healthz`. The runtime image holds only `.output`. **Nothing builds or boots this image
   automatically**; verify it by hand when it changes.
 - No `NUXT_PUBLIC_*` value is baked in at build time; all are read from the environment at container
   start, so one image is promotable across environments.
+
+## Releasing
+
+The version is `package.json`'s, read by `nuxt.config.ts` into `runtimeConfig.public.appVersion`
+(footer, `<meta name="version">`, `/healthz`, the changelog). There are no git tags and no deploy
+pipeline: a release is a "Version X.Y.Z" commit on its branch.
+
+```bash
+npm version minor --no-git-tag-version   # or patch / major: bumps, then runs the changelog release
+git commit -am "Version 1.4.0"            # package.json, package-lock.json, changelog.json, CHANGELOG.md, .changes/
+npm run changelog:notes -- 1.4.0          # the release's notes, e.g. for gh release create v1.4.0 --notes-file -
+```
+
+- `npm version` runs the `version` hook after the bump and before its own commit:
+  `scripts/changelog.js release` folds `.changes/` into `changelog.json` (on top) and `CHANGELOG.md`
+  (under `<!-- releases -->`), deletes the fragments and stages the three. It refuses a non-semver or
+  already released version, an invalid fragment, and a release without fragments — unless
+  `CHANGELOG_ALLOW_EMPTY=1` (`--allow-empty` when run directly) for a release players will not notice.
+  On a refusal the bump stays in `package.json`: fix it and run `npm run changelog:release`.
+- `npm run changelog:release -- --title "Saison 2"` gives the release a title; run it by hand after
+  an edited version too.
+- Without `--no-git-tag-version`, npm commits and tags itself: `npm version minor -m "Version %s"`.
 
 ## Pitfalls
 
@@ -647,3 +693,16 @@ declares `typescript >=4.8.4 <6.1.0`. Re-check that peer range before bumping.
   "Generated with …" line, to a commit message or a PR description. This overrides any default
   attribution an assistant or its tooling would add.
 - Commit or push only when asked, and branch off `main` rather than committing on it directly.
+- **Every pull request a player would notice adds a changelog fragment** to `.changes/` (one per
+  change: `.changes/README.md`). Its reader is a crew member who knows nothing about code: say what
+  they can now see or do and where, in everyday French addressed as "vous", one to three short
+  sentences — never a component, file, field or function name, an API, cache, endpoint, refacto, PR
+  number, library or data provider (HenrikDev); a fix says what was wrong from the player's side.
+  The scope is shown to players too (`accueil`, `classement`, `records`, `profil`, `match`,
+  `recherche`, `compte`, `site`). `changelog:check` refuses common developer words, code formatting,
+  code-like names, paths and PR numbers, but passing it is not enough: reread it as a player.
+  One players will not notice adds none
+  and ticks the box in `.github/pull_request_template.md`. `npm run changelog:check -- --base main`
+  checks a branch (`--allow-empty` for no player impact). **A change made in the GameOn API that
+  players notice in PeekDiff is written here**, in the front end that exposes it: the API has no
+  changelog of its own.

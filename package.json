@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "build": "nuxt build",
+    "changelog:check": "node scripts/changelog.js check",
+    "changelog:notes": "node scripts/changelog.js notes",
+    "changelog:release": "node scripts/changelog.js release",
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "lint": "eslint .",
@@ -15,7 +18,8 @@
     "sync:rules:check": "node update_rules.js --check",
     "test:e2e": "playwright test",
     "test:e2e:install": "playwright install --with-deps chromium",
-    "typecheck": "nuxt prepare && vue-tsc --noEmit"
+    "typecheck": "nuxt prepare && vue-tsc --noEmit",
+    "version": "node scripts/changelog.js release && git add changelog.json CHANGELOG.md .changes"
   },
   "dependencies": {
     "@pinia/nuxt": "^1.0.3",

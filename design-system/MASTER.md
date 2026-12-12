@@ -399,6 +399,25 @@ en file (`[■■□□□] POSITION 3`), rapport, abandonné, erreur.
   2px. « Parties » mène au fil des parties de l'accueil (`/#parties`) ; « Profil » devient
   « Connexion » pour un visiteur anonyme.
 
+### Nouveautés
+
+- **« Quoi de neuf »** (modale, une fois par nouvelle version) : voile `night` à 70 %, boîte
+  `surface` 560px, filet `border-strong`, `shadow-float`, entrée `animate-enter`. En-tête : ligne
+  `// ── vX.Y.Z`, titre display 34px, sous-titre mono (« Version 1.4.0 » ou « 3 versions depuis
+  votre dernière visite »), bouton `ÉCHAP` comme la palette. Corps défilant : les versions, la plus
+  récente d'abord. Pied : `[ TOUT L'HISTORIQUE ]` en ghost, `C'EST NOTÉ ▸` en primaire (la seule
+  action rouge de l'écran). `aria-modal`, titre lié, focus piégé puis rendu, Échap et clic dehors
+  ferment ; les raccourcis de la palette sont neutralisés tant qu'elle est ouverte.
+- **Version** (modale et page `/changelog`) : `┌─[ v1.4.0 ]── 12 décembre 2026` en mono, pastille
+  `EN LIGNE` à filet `win` sur la version servie, titre éventuel en display 24px, puis les sections
+  `+ NOUVEAUTÉS`, `↑ AMÉLIORATIONS`, `✓ CORRECTIONS` (mono 11px MAJ. `text-ter`, glyphe décoratif).
+  Chaque entrée : filet gauche `border-strong` 2px, zone en pastille à filet (mono 10px MAJ.,
+  `rounded-[2px]`), texte Barlow 15px `text-sec`, gras en `text-main`, liens soulignés.
+- **Accès** : cellule `[ NOUVEAUTÉS ]` de la barre d'état, suivie d'une pastille pleine
+  `brand-red-fill` « NOUVEAU » tant que la version servie n'a pas été vue (résolue après montage) ;
+  action « Nouveautés » de la palette. La page reprend l'index `// 01 ── JOURNAL DES VERSIONS`, une
+  carte `surface` par version et l'état vide à viseur.
+
 ### Administration
 
 Espace `/admin`, réservé au rôle `gameon_admin`. Même grammaire que le reste, en plus sobre : **aucun
