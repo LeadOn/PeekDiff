@@ -9,7 +9,7 @@ import { useProfileExtras } from '~/composables/useProfileExtras'
 import { useSyncCooldown } from '~/composables/useSyncCooldown'
 import { usePlayerStore } from '~/stores/player'
 import { useValStore } from '~/stores/val'
-import { cacheOnlyDuringHydration } from '~/utils/async-data'
+import { cacheOnlyDuringHydration, keepErrorStatus } from '~/utils/async-data'
 import { parisDayKey } from '~/utils/date'
 import { playerDisplayName } from '~/utils/val-ladder'
 import { buildGameLine, groupGamesByDay, QUEUE_FILTERS } from '~/utils/val-match'
@@ -116,10 +116,10 @@ onBeforeUnmount(() => {
 
 const { data: player, error, refresh: reloadPlayer } = await useAsyncData(
   `val-player-${playerId}`,
-  () => {
+  () => keepErrorStatus(() => {
     if (!isValidPlayerId) throw new AppError('Joueur introuvable', 404)
     return client.getValPlayerById(playerId, recapFilters.value)
-  },
+  }),
   { getCachedData: cacheOnlyDuringHydration }
 )
 

@@ -7,7 +7,7 @@ API and renders game art from media.valorant-api.com.
 
 ## 🚀 Technology Stack
 
-- **Framework:** Nuxt 4.6.3 (SSR enabled, `app/` structure, Nitro server routes under `server/`)
+- **Framework:** Nuxt 4.7.1 (SSR enabled, `app/` structure, Nitro server routes under `server/`)
 - **Language:** TypeScript (strict mode, no `any`)
 - **Styling:** Tailwind CSS v4 with the "Protocol" design system (`design-system/MASTER.md`)
 - **State:** Pinia (setup stores)
@@ -41,7 +41,10 @@ API and renders game art from media.valorant-api.com.
   maps the profile's period switch onto the API's period and rank buckets; `val-glossary.ts` defines
   every figure the app prints (what it means, how the API computes it); `ascii.ts` draws glyph
   bars; `theme.ts` is the single entry point for the theme; `changelog.ts` picks the releases "Quoi de
-  neuf" shows (semantic-version order) and `markdown.ts` reads their texts.
+  neuf" shows (semantic-version order) and `markdown.ts` reads their texts. `async-data.ts` holds the
+  `useAsyncData` helpers: `cacheOnlyDuringHydration`, and `keepErrorStatus`, without which a
+  production server (Nuxt 4.7+) turns a handler's 404 into a 500 and a missing player or game stops
+  being a real 404.
 
 ### Server (`server/`)
 
@@ -336,6 +339,12 @@ npm run test:e2e
 ```
 
 The e2e suite targets the production build and needs no upstream and no secrets.
+
+The audit is not clean upstream (2026-12-13): with every dependency at its latest it still reports
+`tar` (high) and `minimatch` (moderate), both pulled in at build time by Nuxt's `nitropack` and absent
+from `.output`. `npm audit fix --force` would downgrade Nuxt; an `overrides` entry is the only fix
+until upstream releases one. TypeScript stays on 6.x: `vue-tsc` and `typescript-eslint` do not run on
+TypeScript 7.
 
 ## 🏷️ Releasing
 

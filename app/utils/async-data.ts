@@ -1,4 +1,6 @@
+import { createError } from '#app'
 import type { NuxtApp } from '#app'
+import { AppError } from '~/lib/types/error'
 
 /**
  * `getCachedData` to pass to `useAsyncData` for data that must stay fresh.
@@ -13,3 +15,23 @@ import type { NuxtApp } from '#app'
  */
 export const cacheOnlyDuringHydration = (key: string, nuxtApp: NuxtApp) =>
   nuxtApp.isHydrating ? nuxtApp.payload.data[key] : undefined
+
+/**
+ * Runs a `useAsyncData` handler whose `error` is read for its HTTP status, so the status survives.
+ *
+ * Since Nuxt 4.7 a production server masks whatever a handler throws as a bare 500, unless it is an
+ * HTTP error Nuxt recognises: an `AppError` 404 then read as an outage, and a missing player answered
+ * 200 with a retry panel instead of a real 404. A failing `AppError` is rethrown as a Nuxt error with
+ * the same status and message; a cancellation and any other failure go through unchanged.
+ */
+export const keepErrorStatus = async <T>(load: () => Promise<T>): Promise<T> => {
+  try {
+    return await load()
+  }
+  catch (error) {
+    if (error instanceof AppError && !error.aborted) {
+      throw createError({ statusCode: error.statusCode, message: error.message })
+    }
+    throw error
+  }
+}

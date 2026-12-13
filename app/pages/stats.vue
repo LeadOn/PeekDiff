@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useAsyncData, useRoute, useRouter } from '#app'
 import { errorStatusCode } from '~/lib/types/error'
 import { useGameOnVal } from '~/composables/useGameOnVal'
-import { cacheOnlyDuringHydration } from '~/utils/async-data'
+import { cacheOnlyDuringHydration, keepErrorStatus } from '~/utils/async-data'
 import { DEFAULT_RECORDS_PERIOD, RECORDS_PERIODS, parseRecordsPeriod, recordsPeriod } from '~/utils/val-period'
 import type { RecordsPeriod } from '~/utils/val-period'
 import SectionIndex from '~/components/ui/SectionIndex.vue'
@@ -41,11 +41,11 @@ const rankedOnly = computed(() => queue.value === 'competitive')
 // previous request through `signal` so a late answer cannot overwrite a newer one.
 const { data: stats, error, status, refresh } = await useAsyncData(
   'valGlobalStats',
-  (_nuxtApp, { signal }) => client.getValGlobalStats({
+  (_nuxtApp, { signal }) => keepErrorStatus(() => client.getValGlobalStats({
     period: periodOption.value.api,
     rankedOnly: rankedOnly.value,
     includeSmurfs: includeSmurfs.value,
-  }, signal),
+  }, signal)),
   { getCachedData: cacheOnlyDuringHydration, watch: [period, queue, includeSmurfs] }
 )
 

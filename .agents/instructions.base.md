@@ -6,7 +6,7 @@ exists so a crew member is recognised ("Vous") and can edit their own profile.
 
 # Technology Stack
 
-- Nuxt 4.6.3, SSR enabled, `app/` directory structure, Nitro server routes under `server/`
+- Nuxt 4.7.1, SSR enabled, `app/` directory structure, Nitro server routes under `server/`
 - Vue Composition API, `<script setup>` only
 - TypeScript strict; `any` is a lint error
 - Tailwind CSS v4 driven by the "Protocol" design system (`design-system/MASTER.md`)
@@ -518,6 +518,12 @@ Each of these is easy to reintroduce and hard to diagnose.
   component instance and the hook is silently dropped.
 - **`createError` inside a `useAsyncData` handler never reaches Nuxt.** `useAsyncData` captures it
   into `error`, so the response stays 200. Inspect `error.value` and throw at setup level for a 404.
+- **A production server masks what a `useAsyncData` handler throws (Nuxt 4.7+).** Anything Nuxt does
+  not recognise as an HTTP error — an `AppError` included — reaches `error` as a bare 500, so a 404
+  read from `error.value` never matches. A handler whose `error` is read for its status (the profile,
+  the match page, `/stats`) runs inside `keepErrorStatus` (`app/utils/async-data.ts`), which rethrows
+  an `AppError` as a Nuxt error with the same status. Neither `nuxt dev` nor the client shows it: only
+  the e2e suite against the build does.
 - **Unknown ids: 204 on the LoL routes, 404 on the Valorant ones.** `GET /val/player/{id}` answers
   404 for an unknown player, and the profile turns it into a real 404 page; an empty successful
   response is treated as "not found" too, as on JungleDiff.
@@ -660,6 +666,12 @@ Each of these is easy to reintroduce and hard to diagnose.
   on the API: the admin space (and, for the first two, the home chip and the profile, open to anyone) is
   where PeekDiff calls them, not what protects them.
 - **No CI pipeline.** Lint, types, audit, build and the e2e suite only run when someone runs them.
+- **The audit gate is not clean upstream (2026-12-13).** With every dependency at its latest,
+  `npm audit --omit=dev --audit-level=high` still reports `tar` (high), through Nuxt's `nitropack` →
+  `@vercel/nft` → `@mapbox/node-pre-gyp` (`tar ^7`, fixed only in 8.x), and `minimatch` (moderate)
+  through `nitropack` → `archiver` → `readdir-glob@3`; the other moderates are the Nuxt packages that
+  depend on them. Both are build-time only (neither is in `.output`); `npm audit fix --force` would
+  downgrade Nuxt, so until upstream releases a fix the only way out is an `overrides` entry.
 - **No error tracking.** Failures are reported through `console.error` only.
 - **No rate limiting on `/api/gameon`.** The allowlist bounds paths, not request volume.
 - **No image optimisation.** Game art is loaded at its original size from media.valorant-api.com.
@@ -684,8 +696,10 @@ Silent single sign-on depends on the realm (`gameon`) and on the client shared w
   enable **Remember Me** (Realm settings → Login) and set **SSO Session Idle / Max Remember Me**.
 - Both apps' origins in the client's redirect URIs and post-logout redirect URIs.
 
-`typescript` is pinned to `^6.0.3` on purpose: `typescript-eslint` (via `@nuxt/eslint-config`) still
-declares `typescript >=4.8.4 <6.1.0`. Re-check that peer range before bumping.
+`typescript` is held at `^6.0.3` on purpose, below the 7.x line: TypeScript 7 (the native port)
+ships no JavaScript compiler API, so `vue-tsc` cannot start (`typescript/lib/tsc` is not exported, and
+Volar declares `typescript <7`), and `typescript-eslint` (via `@nuxt/eslint-config`) still declares
+`typescript >=4.8.4 <6.1.0`. Re-check both before bumping.
 
 # Git
 
