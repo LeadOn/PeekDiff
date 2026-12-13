@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
-import { errorStatusCode, isAbortError } from '~/lib/types/error'
+import { errorStatusCode, isAbortError, refusalText } from '~/lib/types/error'
 import { useGameOnVal } from '~/composables/useGameOnVal'
 import { useValAdminQueue } from '~/composables/useValAdminQueue'
 import type { AdminAccountRow } from '~/utils/val-admin'
 import { adminErrorMessage, dataMaintenanceErrorMessage, linkSmurfErrorMessage, smurfCount } from '~/utils/val-admin'
 import { timeAgo } from '~/utils/date'
+import { PLAYER_FIELD_MAX_LENGTH, fieldRefusal } from '~/utils/val-profile'
 import { isRankedTier, tierInfo } from '~/utils/val-tier'
 import ValPlayerCard from '~/components/val/ValPlayerCard.vue'
 import ValRankEmblem from '~/components/val/ValRankEmblem.vue'
@@ -132,10 +133,21 @@ function saveRiotId() {
   run('riot', async () => {
     await client.updateValRiotId(props.row.id, name, tag, props.signal)
     return `Riot ID de ${props.row.nickname} : ${name}#${tag}.`
-  }, e => (errorStatusCode(e) === 409
-    // Decided on the status: the body is an English sentence.
-    ? 'Ce Riot ID est déjà utilisé par un autre compte. Rien n\'a été enregistré.'
-    : adminErrorMessage(e, 'Le Riot ID n\'a pas pu être enregistré.')))
+  }, riotIdErrorMessage)
+}
+
+/**
+ * Decided on the status: the body is an English sentence. A 400 is a game name or tag longer than its
+ * column (the inputs stop there); its sentence names the field and is shown in French (`fieldRefusal`).
+ */
+function riotIdErrorMessage(e: unknown): string {
+  const code = errorStatusCode(e)
+  if (code === 409) return 'Ce Riot ID est déjà utilisé par un autre compte. Rien n\'a été enregistré.'
+  if (code === 400) {
+    const reason = fieldRefusal(refusalText(e))
+    return reason ? `Riot ID refusé. ${reason}` : 'Riot ID refusé : nom de jeu ou tag trop long.'
+  }
+  return adminErrorMessage(e, 'Le Riot ID n\'a pas pu être enregistré.')
 }
 
 function setCrew(inCrew: boolean) {
@@ -254,11 +266,11 @@ const armedLabel = (key: string, label: string) => (armed.value === key ? 'Confi
         <p class="panel-label basis-full">Riot ID</p>
         <label class="flex min-w-0 flex-1 basis-40 flex-col gap-1.5">
           <span class="field-label">Nom de jeu</span>
-          <input ref="gameNameInput" v-model="gameName" type="text" autocomplete="off" spellcheck="false" class="field-input">
+          <input ref="gameNameInput" v-model="gameName" type="text" :maxlength="PLAYER_FIELD_MAX_LENGTH.riotGameName" autocomplete="off" spellcheck="false" class="field-input">
         </label>
         <label class="flex w-28 flex-col gap-1.5">
           <span class="field-label">Tag</span>
-          <input v-model="tagLine" type="text" autocomplete="off" spellcheck="false" class="field-input font-mono uppercase">
+          <input v-model="tagLine" type="text" :maxlength="PLAYER_FIELD_MAX_LENGTH.riotTagLine" autocomplete="off" spellcheck="false" class="field-input font-mono uppercase">
         </label>
         <button type="submit" :disabled="!canSaveRiotId" :aria-busy="busy === 'riot'" class="row-action h-10 border border-border-strong">
           <template v-if="busy === 'riot'"><span aria-hidden="true" class="ascii">[■■□]</span> Enregistrement…</template>

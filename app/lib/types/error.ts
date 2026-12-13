@@ -32,6 +32,13 @@ export const isAbortError = (error: unknown): boolean => {
 }
 
 /**
+ * The plain sentence the API answers a refusal with (a JSON string body, such as "nickname is longer
+ * than 50 characters."), `''` when the failure carries none. English: decide on the status first.
+ */
+export const refusalText = (error: unknown): string =>
+  (error instanceof AppError && typeof error.details === 'string' ? error.details.trim() : '')
+
+/**
  * The HTTP status carried by a failure, `0` when there is none (no answer at all, or not an HTTP
  * error). Reads `AppError` first, then any object exposing a numeric `statusCode`, which is what a
  * Nuxt error carries.

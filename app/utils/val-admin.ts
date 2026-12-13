@@ -1,5 +1,5 @@
 import type { PlayerAccountDto, ValBackgroundQueueStatusDto, ValBackgroundTaskDto, ValBackgroundTaskKind, ValPlayerDto } from '~/lib/types'
-import { AppError, errorStatusCode } from '~/lib/types/error'
+import { errorStatusCode, refusalText } from '~/lib/types/error'
 import { hasRiotId, hasValorantProfile } from '~/utils/val-profile'
 import { isSmurf } from '~/utils/val-smurf'
 
@@ -56,7 +56,8 @@ export function buildAdminRows(accounts: PlayerAccountDto[], valAccounts: ValPla
       return {
         id: account.id,
         nickname: account.nickname,
-        fullName: account.fullName,
+        // Absent, not null, when the API hides it (signed-out visitors); the admin space is always signed in.
+        fullName: account.fullName ?? null,
         riotId: complete ? `${account.riotGamesNickname}#${account.riotGamesTagLine}` : null,
         riotGamesNickname: account.riotGamesNickname,
         riotGamesTagLine: account.riotGamesTagLine,
@@ -105,9 +106,6 @@ export function adminErrorMessage(error: unknown, fallback: string): string {
   if (code === 504) return 'L\'API a mis plus de deux minutes à répondre.'
   return fallback
 }
-
-/** The English sentence the API answers a refusal with; only read to tell two refusals apart. */
-const refusalText = (error: unknown) => (error instanceof AppError && typeof error.details === 'string' ? error.details : '')
 
 /**
  * `POST /val/player/{id}/smurfs` refuses with two 404s and two 409s, each an English sentence. The

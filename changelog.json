@@ -1,5 +1,27 @@
 [
   {
+    "version": "1.2.0",
+    "date": "2026-12-13T15:15:47.889Z",
+    "title": null,
+    "entries": [
+      {
+        "kind": "improvement",
+        "scope": "compte",
+        "text": "Dans vos paramètres, le pseudo s'arrête à 50 caractères et le nom complet à 100. Si un champ est refusé, le message dit lequel et pourquoi."
+      },
+      {
+        "kind": "improvement",
+        "scope": "profil",
+        "text": "Après une synchronisation, le bouton **Synchroniser** d'un profil affiche « Déjà à jour » et le temps à attendre avant d'en relancer une (2 minutes). La synchro des rangs du crew, sur l'accueil, fait de même pendant 5 minutes : d'ici là, rien de neuf ne serait récupéré."
+      },
+      {
+        "kind": "improvement",
+        "scope": "recherche",
+        "text": "Les vrais noms des joueurs ne sont plus montrés aux visiteurs non connectés : connectez-vous pour retrouver un joueur par son nom complet."
+      }
+    ]
+  },
+  {
     "version": "1.1.0",
     "date": "2026-12-12T21:25:38.688Z",
     "title": null,

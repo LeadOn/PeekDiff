@@ -29,6 +29,11 @@ const props = defineProps<{
   /** The sync action is offered to every visitor, once the account has a Valorant PUUID. */
   canSync: boolean
   syncing: boolean
+  /**
+   * "1 min 30" while a new sync would only get the stored data back (the API's delay after the last
+   * one), `null` otherwise. The button is then disabled and says so.
+   */
+  syncCooldown: string | null
   /** The player's Premier team, read after mount from `valorantPremierTeamId`; `null` until then or when unknown. */
   premier: ValPremierTeamDto | null
 }>()
@@ -281,16 +286,19 @@ const syncedLabel = computed(() => {
           <button
             v-if="canSync"
             type="button"
-            :disabled="syncing"
+            :disabled="syncing || !!syncCooldown"
             :aria-busy="syncing"
-            class="notch focus-visible:outline-offset-[-4px] focus-visible:outline-white inline-flex h-11 cursor-pointer items-center gap-2 bg-brand-red-fill pl-5 pr-7 text-sm font-semibold uppercase tracking-[0.08em] text-white transition-[background-color,box-shadow] duration-150 ease-snap hover:bg-brand-red-hover hover:shadow-glow-red disabled:cursor-wait disabled:opacity-70"
+            :title="syncCooldown && !syncing ? `Déjà à jour : réessayez dans ${syncCooldown}.` : undefined"
+            class="notch focus-visible:outline-offset-[-4px] focus-visible:outline-white inline-flex h-11 cursor-pointer items-center gap-2 bg-brand-red-fill pl-5 pr-7 text-sm font-semibold uppercase tracking-[0.08em] text-white transition-[background-color,box-shadow] duration-150 ease-snap hover:bg-brand-red-hover hover:shadow-glow-red disabled:opacity-70"
+            :class="syncCooldown && !syncing ? 'disabled:cursor-not-allowed' : 'disabled:cursor-wait'"
             @click="emit('sync')"
           >
             <template v-if="syncing"><span aria-hidden="true" class="ascii">[■■■□□]</span> Synchro…</template>
+            <template v-else-if="syncCooldown">Déjà à jour</template>
             <template v-else>Synchroniser <span aria-hidden="true">▸</span></template>
           </button>
         </ClientOnly>
-        <span class="font-mono text-xs text-on-night-2">{{ syncedLabel }}</span>
+        <span class="font-mono text-xs text-on-night-2">{{ syncedLabel }}<template v-if="canSync && syncCooldown && !syncing"> · réessayez dans {{ syncCooldown }}</template></span>
       </div>
     </div>
   </section>

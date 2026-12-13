@@ -71,6 +71,7 @@ export type ValRecentResult = 'Win' | 'Loss' | 'Draw';
 export interface ValPlayerDto {
   id: number;
   nickname: string;
+  /** Absent, not `null`, when the API hides it: only signed-in users are sent real names. */
   fullName?: string | null;
   profilePictureUrl: string | null;
   riotGamesNickname: string | null;
@@ -245,7 +246,8 @@ export interface ValPremierTeamDto {
 export interface PlayerAccountDto {
   id: number;
   nickname: string;
-  fullName: string | null;
+  /** Absent, not `null`, when the API hides it: only signed-in users are sent real names. */
+  fullName?: string | null;
   riotGamesNickname: string | null;
   riotGamesTagLine: string | null;
   riotGamesPUUID: string | null;

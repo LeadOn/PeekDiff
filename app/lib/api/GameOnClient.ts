@@ -59,6 +59,8 @@ export class GameOnClient extends BaseApiService {
   /**
    * Re-synchronises an account with Riot (profile, rank and its last 10 games) and returns it. Slow:
    * the API calls HenrikDev. The response carries no performance recap; re-read the profile after.
+   * Within 2 minutes of a visitor's sync of the same account, the API skips HenrikDev and answers with
+   * the stored account, same shape, saying nothing (`gameon_admin` aside): see `useSyncCooldown`.
    */
   public refreshValPlayer(id: string | number, signal?: AbortSignal) {
     return this.patch<ValPlayerDto>(`/val/player/${segment(id)}`, null, GameOnClient.opts(signal))
@@ -195,14 +197,18 @@ export class GameOnClient extends BaseApiService {
     return this.get<ValPlayerDto[]>(`/val/player?archived=${archived}&includeOutOfCrew=true&includeSmurfs=true`, GameOnClient.opts(signal))
   }
 
-  /** Re-reads every crew member's profile and rank from Riot. Slow; answers `204`. */
+  /**
+   * Re-reads every crew member's profile and rank from Riot. Slow; answers `204`. Within 5 minutes of
+   * a visitor's crew sync, the API skips the work and still answers `204` (`gameon_admin` aside).
+   */
   public async refreshAllValRanks(signal?: AbortSignal): Promise<void> {
     await this.patch<unknown>('/val/player/ranks', null, GameOnClient.opts(signal))
   }
 
   /**
    * Points an account at another Riot ID, then re-synchronises it. `gameon_admin`. `409` when another
-   * account already uses that Riot ID, and nothing is saved.
+   * account already uses that Riot ID, `400` when the game name or tag is too long (a plain English
+   * sentence naming the field); nothing is saved either way.
    */
   public updateValRiotId(playerId: number, gameName: string, tagLine: string, signal?: AbortSignal) {
     const params = new URLSearchParams({ riotGamesNickname: gameName, riotGamesTagLine: tagLine })
@@ -296,7 +302,8 @@ export class GameOnClient extends BaseApiService {
 
   /**
    * Updates the signed-in user's identity and Riot ID (`PATCH /player/me`). `409` when another account
-   * already uses that Riot ID, and then nothing is saved, names included.
+   * already uses that Riot ID, `400` when a name is too long or the nickname empty (a plain English
+   * sentence naming the field); then nothing is saved, names included.
    */
   public updateCurrentPlayer(data: PlayerUpdateDto, signal?: AbortSignal) {
     return this.patch<ValPlayerDto>('/player/me', data, GameOnClient.opts(signal))

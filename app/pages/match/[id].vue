@@ -5,7 +5,7 @@ import type { ValGameTimelineDto } from '~/lib/types'
 import { AppError, errorStatusCode, isAbortError } from '~/lib/types/error'
 import { useGameOnVal } from '~/composables/useGameOnVal'
 import { usePlayerStore } from '~/stores/player'
-import { cacheOnlyDuringHydration } from '~/utils/async-data'
+import { cacheOnlyDuringHydration, keepErrorStatus } from '~/utils/async-data'
 import { buildDamageMatrix, buildEconomy, buildRoundDetail, buildRoundLoadouts, buildRoundMinimap, buildRounds, buildScoreboard, DEFAULT_MATCH_TAB, hasPositions, MATCH_TABS, parseMatchTab, resolvePerspective } from '~/utils/val-game'
 import type { MatchTab } from '~/utils/val-game'
 import { RESULT_LABELS } from '~/utils/val-match'
@@ -48,10 +48,10 @@ onBeforeUnmount(() => timelineRequest.abort())
 
 const { data: game, error, refresh: reloadGame } = await useAsyncData(
   `val-match-${matchId}`,
-  () => {
+  () => keepErrorStatus(() => {
     if (!isValidMatchId) throw new AppError('Partie introuvable', 404)
     return client.getValMatch(matchId)
-  },
+  }),
   { getCachedData: cacheOnlyDuringHydration }
 )
 

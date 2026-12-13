@@ -6,12 +6,14 @@ import { AppError, errorStatusCode, isAbortError } from '~/lib/types/error'
 import { useGameOnVal } from '~/composables/useGameOnVal'
 import { useNow } from '~/composables/useNow'
 import { useProfileExtras } from '~/composables/useProfileExtras'
+import { useSyncCooldown } from '~/composables/useSyncCooldown'
 import { usePlayerStore } from '~/stores/player'
 import { useValStore } from '~/stores/val'
-import { cacheOnlyDuringHydration } from '~/utils/async-data'
+import { cacheOnlyDuringHydration, keepErrorStatus } from '~/utils/async-data'
 import { parisDayKey } from '~/utils/date'
 import { playerDisplayName } from '~/utils/val-ladder'
 import { buildGameLine, groupGamesByDay, QUEUE_FILTERS } from '~/utils/val-match'
+import { PLAYER_SYNC_COOLDOWN_MS, playerSyncKey } from '~/utils/val-sync'
 import type { GameLine } from '~/utils/val-match'
 import { DEFAULT_PROFILE_PERIOD, PROFILE_PERIODS, parseProfilePeriod, profilePeriod } from '~/utils/val-period'
 import type { ProfilePeriod } from '~/utils/val-period'
@@ -93,6 +95,10 @@ const restartRequests = () => {
 const now = useNow()
 const isMounted = ref(false)
 
+// The API only calls HenrikDev for this account once every 2 minutes; before mount (and for an admin) the
+// button stays as it is. Called before the first `await`: it registers its own lifecycle hooks.
+const { active: syncCoolingDown, label: syncCooldownLabel, start: startSyncCooldown } = useSyncCooldown(playerSyncKey(playerId), PLAYER_SYNC_COOLDOWN_MS)
+
 // Seasons, mastery, accolades and the Premier team: not tied to a filter, read after mount. Called
 // before the first `await`: it registers its own unmount hook.
 const { seasons, mastery, accolades, premier, load: loadExtras } = useProfileExtras(playerId)
@@ -110,10 +116,10 @@ onBeforeUnmount(() => {
 
 const { data: player, error, refresh: reloadPlayer } = await useAsyncData(
   `val-player-${playerId}`,
-  () => {
+  () => keepErrorStatus(() => {
     if (!isValidPlayerId) throw new AppError('Joueur introuvable', 404)
     return client.getValPlayerById(playerId, recapFilters.value)
-  },
+  }),
   { getCachedData: cacheOnlyDuringHydration }
 )
 
@@ -147,7 +153,8 @@ useSeoMeta({
 
 // --- Viewer-dependent bits, resolved after mount ---
 const isMe = computed(() => isMounted.value && !!player.value && playerStore.currentPlayer?.id === player.value.id)
-// The API's sync route is anonymous: any visitor may ask for one, signed in or not.
+// The API's sync route is anonymous: any visitor may ask for one, signed in or not (once every 2 minutes
+// per account, see `syncCoolingDown`).
 const canSync = computed(() => isMounted.value && hasValorant.value)
 
 /** The main account's name for a smurf, read from the crew list (cached a minute by the store). */
@@ -390,12 +397,17 @@ async function retry() {
 const syncing = ref(false)
 const syncError = ref<string | null>(null)
 
-/** Asks the API to re-synchronise the account with Riot, then re-reads everything. */
+/**
+ * Asks the API to re-synchronise the account with Riot, then re-reads everything. Within 2 minutes of
+ * the previous visitor's sync the API would only send the stored data back: the button waits instead.
+ */
 async function sync() {
-  if (syncing.value || !player.value) return
+  if (syncing.value || !player.value || syncCoolingDown.value) return
   syncing.value = true
   syncError.value = null
   try {
+    // Counted from the call, as upstream: the API starts its delay when it receives it, whatever follows.
+    startSyncCooldown()
     await client.refreshValPlayer(playerId, pageRequests.signal)
     await reloadPlayer()
     valStore.invalidateDashboard()
@@ -448,6 +460,7 @@ async function sync() {
         :is-me="isMe"
         :can-sync="canSync"
         :syncing="syncing"
+        :sync-cooldown="syncCooldownLabel"
         :premier="premier"
         @sync="sync"
       />

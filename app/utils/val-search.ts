@@ -15,6 +15,11 @@ export const normalizeSearchText = (value: string): string =>
     .toLowerCase()
     .trim()
 
+/**
+ * The names a player can be found by. The full name only counts for a signed-in visitor: the API
+ * leaves `fullName` out of its answers for everyone else, so a signed-out search by real name finds
+ * nobody. The same goes for a crew list read during SSR, which reaches the API without the session.
+ */
 const candidateNames = (player: ValPlayerDto): string[] => {
   const riotId = player.riotGamesNickname && player.riotGamesTagLine
     ? `${player.riotGamesNickname}#${player.riotGamesTagLine}`
