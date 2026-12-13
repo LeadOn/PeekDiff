@@ -4,8 +4,9 @@ import { useAuthStore } from '~/stores/auth'
 import { usePlayerStore } from '~/stores/player'
 import { useValStore } from '~/stores/val'
 import { useGameOnVal } from '~/composables/useGameOnVal'
-import { errorStatusCode, isAbortError } from '~/lib/types/error'
+import { errorStatusCode, isAbortError, refusalText } from '~/lib/types/error'
 import { playerDisplayName } from '~/utils/val-ladder'
+import { PLAYER_FIELD_MAX_LENGTH, fieldRefusal } from '~/utils/val-profile'
 import SectionIndex from '~/components/ui/SectionIndex.vue'
 import FrameHead from '~/components/ui/FrameHead.vue'
 import ValPlayerCard from '~/components/val/ValPlayerCard.vue'
@@ -100,6 +101,15 @@ const save = async () => {
       saveError.value = 'Ce Riot ID est déjà utilisé par un autre compte. Rien n\'a été enregistré.'
       return
     }
+    // 400: a field the API refuses (too long, empty nickname), and again nothing was saved. Its English
+    // sentence names the field ("nickname is longer than 50 characters."): shown in French, never as is.
+    if (errorStatusCode(e) === 400) {
+      const reason = fieldRefusal(refusalText(e))
+      saveError.value = reason
+        ? `${reason} Rien n'a été enregistré.`
+        : 'Un champ est vide ou trop long. Rien n\'a été enregistré.'
+      return
+    }
     console.error('[settings] Mise à jour du profil en échec :', e)
     saveError.value = 'La mise à jour n\'a pas pu être enregistrée. Réessayez dans un instant.'
   } finally {
@@ -165,11 +175,11 @@ const save = async () => {
         <div class="grid gap-4 md:grid-cols-2">
           <label class="field">
             <span class="field-label">Nom complet <span aria-hidden="true">*</span></span>
-            <input v-model="form.fullName" type="text" required autocomplete="name" class="field-input">
+            <input v-model="form.fullName" type="text" required :maxlength="PLAYER_FIELD_MAX_LENGTH.fullName" autocomplete="name" class="field-input">
           </label>
           <label class="field">
             <span class="field-label">Pseudo <span aria-hidden="true">*</span></span>
-            <input v-model="form.nickname" type="text" required autocomplete="nickname" class="field-input">
+            <input v-model="form.nickname" type="text" required :maxlength="PLAYER_FIELD_MAX_LENGTH.nickname" autocomplete="nickname" class="field-input">
           </label>
         </div>
 

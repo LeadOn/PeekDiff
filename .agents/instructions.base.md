@@ -123,7 +123,9 @@ admin space and the players' changelog.
   the palette and the home page; not from the mobile bar, which keeps its four entries.
 - `/settings` — `auth: true`. The signed-in user's name, nickname and Riot ID (`PATCH /player/me`;
   a `409` means another account holds that Riot ID and nothing was saved, names included — the page
-  says so), a link to their profile (or, without a Riot ID, a notice asking for one) and a sign-out. No profile
+  says so; a `400` is a name longer than the API's column or an empty nickname, its English sentence
+  shown in French (`fieldRefusal` in `val-profile.ts`) — the inputs stop at 100 and 50 characters, `PLAYER_FIELD_MAX_LENGTH` in
+  `val-profile.ts`; `tests/settings-form.spec.ts`), a link to their profile (or, without a Riot ID, a notice asking for one) and a sign-out. No profile
   picture upload: PeekDiff shows the Valorant player
   card, never `profilePictureUrl`. Admins also get a link to `/admin`.
 - `/admin` — `admin: true`, reserved to `gameon_admin` (guarded on the server and the client, see
@@ -136,7 +138,8 @@ admin space and the players' changelog.
   first. Each `AdminAccountRow` shows card, nickname, full name, Riot ID (or "// sans Riot ID"), status
   and smurf badges, rank and last sync, and offers "Synchroniser" (`PATCH /val/player/{id}`), "Gérer"
   and "Profil" when the account has one. "Gérer" opens a panel under the row: the Riot ID
-  (`PATCH /val/player/{id}/admin`, `409` when another account holds it), crew membership
+  (`PATCH /val/player/{id}/admin`, `409` when another account holds it, `400` past 150 characters of
+  game name or 10 of tag, where the inputs stop), crew membership
   (`PATCH /val/player/{id}/crew`; a main leaving takes its smurfs along, the toast counts them, and
   coming back does not bring them back), archiving (`PATCH /player/{id}/archived`), and the smurfs —
   unlink (`DELETE /val/player/smurfs/{id}`) or, on a main, link one by Riot ID
@@ -166,7 +169,8 @@ admin space and the players' changelog.
 - **Crew search** — `ValPlayerPalette`, mounted once by the layout and opened from the header's
   `>_ chercher un joueur ⌘K` button (from `md:`), the mobile bar, ⌘K / Ctrl K or "/". It matches
   Riot ID, nickname and full name locally (`filterPlayersByName` in `app/utils/val-search.ts`: the API
-  has no search by name) against the crew list, smurfs included, in ladder order, then offers "Classement
+  has no search by name; the full name only for a signed-in visitor, the API leaving `fullName` out
+  for anyone else and on an SSR read) against the crew list, smurfs included, in ladder order, then offers "Classement
   du crew", "Records du crew", "Mon profil" (only with a Riot ID), "Paramètres" and "Nouveautés". A combobox: arrows move, Enter opens, Escape and any
   navigation close it, Tab stays in the input, focus returns to the opener. Its open state is
   `useSearchPalette` (`useState`), shared by the three openers.
@@ -259,7 +263,7 @@ admin space and the players' changelog.
 - **Utils**: kebab-case filenames; Valorant-domain helpers carry a `val-` prefix (`val-tier.ts`,
   `val-ladder.ts`, `val-assets.ts`, `val-smurf.ts`, `val-match.ts`, `val-game.ts`, `val-period.ts`,
   `val-search.ts`, `val-agents.ts`, `val-profile.ts`, `val-admin.ts`, `val-labels.ts`, `val-minimap.ts`,
-  `val-rr.ts`, `val-glossary.ts`).
+  `val-rr.ts`, `val-glossary.ts`, `val-sync.ts`).
   Generic ones do not (`theme.ts`, `date.ts`, `ascii.ts`, `changelog.ts`, `markdown.ts`).
   Despite `app/utils/` being auto-imported, the codebase **imports these explicitly** — match that.
 - **Types**: Valorant domain types are prefixed `Val` and API payload shapes end in `Dto`
@@ -402,6 +406,14 @@ admin space and the players' changelog.
   the latest `valorantRefreshedOn` of the crew. The outage card's `[ Réessayer ]` only re-reads.
 - The two sync buttons (the home chip, the profile's "Synchroniser") need no session: the API's sync
   routes are anonymous and the proxy forwards a call without a bearer.
+- **The API throttles those two routes per resource** (GameOn-API `RefreshThrottle`): after a
+  visitor's sync it only calls HenrikDev again 2 minutes later for the same account, 5 for the crew,
+  and in between answers with the stored data in the same shape, saying nothing; `gameon_admin` is
+  never held back. `useSyncCooldown` mirrors it from the moment the call is sent (a module-level map
+  per tab, kept across client navigation, not a reload; keys and delays in `val-sync.ts`, tested in
+  `tests/val-sync.spec.ts` and `tests/sync-cooldown.spec.ts`): the button reads "Déjà à jour" and says when to retry, disabled until
+  then, except for an admin. A sync asked by another visitor is not known: the API's delay still
+  applies, silently.
 
 # Design System
 
@@ -529,7 +541,10 @@ Each of these is easy to reintroduce and hard to diagnose.
 - **The API's refusals are English sentences.** A `409` or `404` body is a JSON string such as "That
   Riot ID is already used by another player.": decide on the status, print French, and read the text
   only to tell two refusals of the same status apart (`linkSmurfErrorMessage`), with a wording that
-  still holds if the sentence changes. `roundPlayerStats` is optional and may be empty: both mean
+  still holds if the sentence changes (`refusalText` in `app/lib/types/error.ts` reads it). A field's
+  `400` ("nickname is longer than 50 characters.") is no exception: `fieldRefusal` (`val-profile.ts`)
+  turns its two shapes (too long, required) into French for the settings form and the admin's Riot ID
+  edit, and any other sentence falls back to their own French message. `roundPlayerStats` is optional and may be empty: both mean
   "économie indisponible", never zeros.
 - **Kills carry no headshot flag.** The design system's `◎` cannot be drawn in the kill feed; the
   per-player HS % comes from the participant stats. A kill whose `weaponType` is "Bomb" is the spike.

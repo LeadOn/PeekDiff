@@ -192,7 +192,8 @@ The Keycloak client must allow `<origin>/api/auth/callback` as a redirect URI.
 `/val/match/last`:
 
 - status chips: crew sync ("Synchro il y a X min": re-reads every rank from Riot, open to every
-  visitor), "7 derniers jours", the current act;
+  visitor; the API does it at most once every 5 minutes, so the chip then reads "Déjà à jour" with
+  the time left), "7 derniers jours", the current act;
 - the week: ranked games against the 7 days before, win rate, net RR and active players, playtime,
   then the week day by day (wins and losses, net RR);
 - the crew ladder: podium of three over each player's card art, "L'échelle des rangs" on the elo axis
@@ -215,7 +216,8 @@ Toutes) and smurfs, kept in the URL. Linked from the header, the search palette 
 
 - a hero over the player card with the main agent's portrait and smurf links, then a rank strip:
   current and peak ranks, the last ranked results, and "Synchroniser" for every visitor (a Riot
-  re-sync through the API);
+  re-sync through the API, at most once every 2 minutes per account: the button then reads "Déjà à
+  jour" with the time left);
 - tabs (Aperçu · Style de jeu · Heatmap · Carrière) in a bar that stays in view, with the filters
   they share: period (7 j · 30 j · 3 mois · Tout), queue and agent, all kept in the URL;
 - in the overview, one performance panel (win rate, ACS / ADR, K/D / KDA and headshots up front;
@@ -254,11 +256,13 @@ rating, first duels, RR, clutches, trades, buys…) explains itself on hover, ke
 its full name, what it means and how it is computed — on the profile, the match page and the home
 page's tiles.
 
-**Done — settings (`/settings`)**, signed-in only: name, nickname and Riot ID (a Riot ID already
-held by another account is refused, and nothing is saved).
+**Done — settings (`/settings`)**, signed-in only: name (100 characters at most), nickname (50) and
+Riot ID (a Riot ID already held by another account is refused, and nothing is saved; a field the API
+refuses shows its reason).
 
 **Done — navigation:** the crew search palette (⌘K / Ctrl K, "/", or the header's `>_` button) that
-finds a member by Riot ID, nickname or full name, a mobile bottom bar (Crew, Parties, Recherche,
+finds a member by Riot ID, nickname or full name (the full name for signed-in visitors only: the API
+hides it from everyone else), a mobile bottom bar (Crew, Parties, Recherche,
 Profil), and a button with JungleDiff's logo in the header (a text link in the footer on phones) to the League of Legends twin.
 
 **Done — agent roles:** every agent icon carries the 2px rule of its role (duelliste, initiateur,

@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { refreshNuxtData, useAsyncData } from '#app'
 import { useValStore } from '~/stores/val'
 import { useGameOnVal } from '~/composables/useGameOnVal'
+import { useSyncCooldown } from '~/composables/useSyncCooldown'
 import { isAbortError } from '~/lib/types/error'
 import { cacheOnlyDuringHydration } from '~/utils/async-data'
 import { buildLadder } from '~/utils/val-ladder'
 import { timeAgo } from '~/utils/date'
+import { CREW_SYNC_COOLDOWN_MS, CREW_SYNC_KEY } from '~/utils/val-sync'
 import SectionIndex from '~/components/ui/SectionIndex.vue'
 import WeekBento from '~/components/home/WeekBento.vue'
 import CrewLadder from '~/components/home/CrewLadder.vue'
@@ -44,6 +46,10 @@ let clock: ReturnType<typeof setInterval> | undefined
 
 // A crew sync takes about a minute upstream: leaving the page cancels it.
 const syncController = new AbortController()
+
+// The API only re-reads the crew from HenrikDev once every 5 minutes; the chip waits out the rest. Called
+// before the first `await`: it registers its own lifecycle hooks.
+const { active: syncCoolingDown, label: syncCooldownLabel, start: startSyncCooldown } = useSyncCooldown(CREW_SYNC_KEY, CREW_SYNC_COOLDOWN_MS)
 
 // Lifecycle hooks go before the first top-level `await`, or they are silently dropped.
 onMounted(() => {
@@ -139,17 +145,23 @@ const reload = async () => {
 
 const syncing = ref(false)
 const syncError = ref<string | null>(null)
+/** The chip is idle but held back by the API's delay: it says so instead of the last sync. */
+const cooldownOnly = computed(() => syncCoolingDown.value && !syncing.value && !reloading.value)
 
 /**
  * Asks the API to re-read every crew member's profile and rank from Riot (`PATCH /val/player/ranks`,
  * anonymous upstream, so open to every visitor), then re-reads the dashboard. A failed sync still
- * re-reads: some members may have been refreshed before it failed.
+ * re-reads: some members may have been refreshed before it failed. The API only calls HenrikDev for
+ * it once every 5 minutes (`gameon_admin` aside) and answers in between without saying it skipped the
+ * work, so the chip waits out that delay instead.
  */
 const syncCrew = async () => {
-  if (syncing.value || reloading.value) return
+  if (syncing.value || reloading.value || syncCoolingDown.value) return
   syncing.value = true
   syncError.value = null
   try {
+    // Counted from the call, as upstream: the API starts its delay when it receives it, whatever follows.
+    startSyncCooldown()
     await client.refreshAllValRanks(syncController.signal)
   } catch (e) {
     if (isAbortError(e)) return
@@ -173,14 +185,15 @@ useSeoMeta({
       <div class="mb-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
-          title="Synchroniser les rangs du crew avec Riot"
-          :disabled="syncing || reloading"
+          :title="cooldownOnly ? `Déjà à jour : réessayez dans ${syncCooldownLabel}.` : 'Synchroniser les rangs du crew avec Riot'"
+          :disabled="syncing || reloading || syncCoolingDown"
           :aria-busy="syncing || reloading"
-          class="chip cursor-pointer transition-colors duration-150 ease-snap hover:border-border-strong hover:bg-surface-hover disabled:cursor-wait"
+          class="chip cursor-pointer transition-colors duration-150 ease-snap hover:border-border-strong hover:bg-surface-hover"
+          :class="cooldownOnly ? 'disabled:cursor-not-allowed' : 'disabled:cursor-wait'"
           @click="syncCrew"
         >
           <Icon name="lucide:refresh-cw" class="size-[13px] text-brand-red" :class="syncing || reloading ? 'animate-spin' : ''" />
-          {{ syncing ? 'Synchro…' : reloading ? 'Chargement…' : syncLabel }}
+          {{ syncing ? 'Synchro…' : reloading ? 'Chargement…' : cooldownOnly ? `Déjà à jour · réessayez dans ${syncCooldownLabel}` : syncLabel }}
         </button>
         <span class="chip">7 derniers jours</span>
         <span v-if="currentAct" class="chip">Acte {{ currentAct }}</span>
